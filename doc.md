@@ -182,3 +182,4 @@ Use `SessionID` to link device and network information to transactions in Source
 |---|---|
 | `IPISP` | Internet service provider associated with the session IP address. |
 | `IPType` | Classification of the session IP address. Examples include `invalid IP` and `unknown data center`. |
+
