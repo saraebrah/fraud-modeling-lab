@@ -17,9 +17,9 @@ Generate one row per incoming e-Transfer for which Pomo received a fraud or scam
 
 | Property | Target |
 |---|---|
-| Table shape | 524 rows × 8 columns |
-| Confirmation date range | July 30, 2026 through December 13, 2026, inclusive |
-| Unique recipient customers | 220 |
+| Table shape | 714 rows × 8 columns |
+| Confirmation date range | July 30, 2026 through November 30, 2026, inclusive |
+| Unique recipient customers | 260 |
 | Confirmed e-Transfers per customer | 1 to 15 |
 
 ### Columns
@@ -39,22 +39,22 @@ Generate one row per incoming e-Transfer for which Pomo received a fraud or scam
 
 | `FraudTypePrimary` | Placeholder count | Allowed secondary classifications |
 |---|---:|---|
-| `SCAM` | 312 | Listed in the table below |
-| `CONFIRMED_FRAUD` | 212 | `ATO` only |
+| `SCAM` | 522 | Listed in the table below |
+| `CONFIRMED_FRAUD` | 192 | `ATO` only |
 
 For rows with `FraudTypePrimary` set to `SCAM`, use the following secondary classifications and placeholder counts. Preserve the space in `ROMANCE SCAM`.
 
 | `FraudTypeSecondary` | Placeholder count |
 |---|---:|
-| `OTHER` | 88 |
+| `OTHER` | 98 |
 | `APP_FRAUD` | 12 |
-| `BUYER_SELLER_SCAM` | 11 |
-| `INTERCEPTED_PAYMENT` | 163 |
-| `INVESTMENT_LOAN_SCAM` | 41 |
-| `JOB_SCAM` | 110 |
+| `BUYER_SELLER_SCAM` | 201 |
+| `INTERCEPTED_PAYMENT` | 123 |
+| `INVESTMENT_LOAN_SCAM` | 14 |
+| `JOB_SCAM` | 20 |
 | `ROMANCE SCAM` | 17 |
-| `THREAT_EMERGENCY_SCAM` | 43 |
-| `FRAUD_BUS` | 13 |
+| `THREAT_EMERGENCY_SCAM` | 14 |
+| `FRAUD_BUS` | 23 |
 
 ### Confirmed e-Transfers per customer
 
@@ -62,18 +62,18 @@ Count confirmed e-Transfers by `CustomerID` across the customer’s Pomo account
 
 | Confirmed e-Transfers per customer | Placeholder number of customers |
 |---|---:|
-| 1 | 145 |
+| 1 | 110 |
 | 2 | 49 |
-| 3 | 84 |
-| 4 | 30 |
-| 5 | 41 |
-| 6 | 19 |
-| 7 | 9 |
-| 8–15 | 5 |
+| 3 | 29 |
+| 4 | 25 |
+| 5 | 16 |
+| 6 | 10 |
+| 7 | 11 |
+| 8–15 | 10 |
 
 ## Source 2 — Customer dimension
 
-Use one row per Pomo customer. The same `CustomerID` applies across all of the customer’s Pomo accounts.
+Generate 3,000 rows, one per Pomo customer, with 3,000 unique `CustomerID` values. The same `CustomerID` applies across all of the customer’s Pomo accounts.
 
 | Column | Description |
 |---|---|
@@ -88,7 +88,7 @@ Use one row per Pomo customer. The same `CustomerID` applies across all of the c
 
 ## Source 3 — Transaction fact table
 
-Use one row per transaction. Include incoming and outgoing activity across the customer’s Pomo accounts.
+Generate 35,000 rows, one per transaction. Include incoming and outgoing activity across customers’ Pomo accounts. Vary transaction counts widely across customers. Some customers in Source 2 should have no transactions, while others should have many.
 
 ### Session, customer, and transaction details
 
@@ -97,21 +97,24 @@ Use one row per transaction. Include incoming and outgoing activity across the c
 | `SessionID` | Identifier linking the transaction to device data in Source 4. |
 | `CustomerID` | Identifier linking the transaction to the customer in Source 2. |
 | `TransactionID` | Identifier of the transaction. |
+| `TransactionTimestamp` | Date and time Pomo recorded the transaction, from July 30, 2026 through November 30, 2026, inclusive. |
 | `TransactionType` | Allowed values are `ACH` for EFT, `RTP` for e-Transfer, and `rpps` for bill payment. |
 | `CustomerInitiated` | `true` if the Pomo customer initiated the transaction, otherwise `false`. |
 | `ActionType` | `debit` for an outgoing payment or `credit` for an incoming payment. |
+| `IsAutoDepositEnabled` | For incoming e-Transfers (`RTP`, `credit`), use `true` if auto-deposit was enabled for the recipient at the time of the transfer and `false` if manual acceptance was required. Use `NULL` for all other transactions. |
 | `PomoAccountNumber` | Pomo account debited or credited. |
 | `TransactionAmount` | Amount of the transaction. |
+| `PomoAccountBalance` | Available balance in Pomo account at this time. |
 
 ### Allowed transaction combinations
 
-| Payment | `TransactionType` | Direction | `ActionType` | `CustomerInitiated` |
-|---|---|---|---|---|
-| EFT | `ACH` | Incoming | `credit` | `true` or `false` |
-| EFT | `ACH` | Outgoing | `debit` | `true` or `false` |
-| e-Transfer | `RTP` | Incoming | `credit` | `false` |
-| e-Transfer | `RTP` | Outgoing | `debit` | `true` |
-| Bill payment | `RPPS` | Outgoing | `debit` | `true` |
+| Payment | `TransactionType` | Direction | `ActionType` | `CustomerInitiated` | `IsAutoDepositEnabled` |
+|---|---|---|---|---|---|
+| EFT | `ACH` | Incoming | `credit` | `true` or `false` | `NULL` |
+| EFT | `ACH` | Outgoing | `debit` | `true` or `false` | `NULL` |
+| e-Transfer | `RTP` | Incoming | `credit` | `false` | `true` or `false` |
+| e-Transfer | `RTP` | Outgoing | `debit` | `true` | `NULL` |
+| Bill payment | `rpps` | Outgoing | `debit` | `true` | `NULL` |
 
 ### Counterparty and intended recipient details
 
@@ -120,11 +123,11 @@ For incoming e-Transfers, the counterparty is the sender. The intended recipient
 | Column | Description |
 |---|---|
 | `CounterpartyID` | Identifier determined by the payment type and direction, as shown below. |
-| `CounterpartyName` | Name of the other party. For EFTs, use the counterparty account holder’s name, which should match the Pomo customer’s name. For bill payments, use the provider’s name. |
+| `CounterpartyName` | Name of the other party. For EFTs, use the counterparty account holder’s name, which should match the Pomo customer’s name. For bill payments, use the provider’s name such as Capital One Mastercard. |
 | `CounterpartyEmail` | Sender’s email for incoming e-Transfers. For outgoing e-Transfers, populate this field when the customer sends money by email. |
 | `CounterpartyPhone` | Recipient’s phone number when the customer sends an outgoing e-Transfer by phone. |
-| `CounterpartyAccountNumber` | Counterparty’s account number for incoming and outgoing EFTs and outgoing bill payments. |
-| `CounterpartyRoutingNumber` | Counterparty’s routing number for incoming and outgoing EFTs and outgoing bill payments. |
+| `CounterpartyAccountNumber` | For EFTs, the counterparty’s account number. For bill payments, the customer’s billing account number with the provider. Use it with `CounterpartyID` to group payments by billing account. |
+| `CounterpartyRoutingNumber` | Counterparty’s routing number for incoming and outgoing EFTs. |
 | `CounterpartyBank` | Name of the counterparty’s bank for incoming and outgoing EFTs. |
 | `IntendedRecipientEmail` | Email address used to direct an incoming e-Transfer to the recipient, when sent by email. |
 | `IntendedRecipientPhone` | Phone number used to direct an incoming e-Transfer to the recipient, when sent by phone. |
@@ -137,8 +140,8 @@ For incoming e-Transfers, the counterparty is the sender. The intended recipient
 | Incoming e-Transfer | Sender’s email address (`CounterpartyEmail`). |
 | Outgoing e-Transfer sent by email | Recipient’s email address (`CounterpartyEmail`). |
 | Outgoing e-Transfer sent by phone | Recipient’s phone number (`CounterpartyPhone`). |
-| Incoming or outgoing EFT | `CounterpartyAccountNumber`. |
-| Outgoing bill payment | To be defined. |
+| Incoming or outgoing EFT | Assign one unique ID to each distinct pair of `CounterpartyAccountNumber` and `CounterpartyRoutingNumber`. Reuse it in both directions. |
+| Outgoing bill payment | Assign one unique ID per provider name (`CounterpartyName`). Reuse it across all customers and billing accounts that pay that provider. |
 
 ## Source 4 — Device fact table
 
@@ -182,4 +185,33 @@ Use `SessionID` to link device and network information to transactions in Source
 |---|---|
 | `IPISP` | Internet service provider associated with the session IP address. |
 | `IPType` | Classification of the session IP address. Examples include `invalid IP` and `unknown data center`. |
+
+## Additional notes for data generation
+
+- **Customer links.** Use the same `CustomerID` for each customer across Sources 1, 2, and 3. Each customer may have one or more Pomo accounts, each with its own `PomoAccountNumber`.
+- **Session links.** When a transaction involves the Pomo app, use `SessionID` to link the transaction in Source 3 to its device record in Source 4.
+- **Transfer links.** For each completed e-Transfer in Source 1, match its `ReferenceNumber` to the corresponding incoming e-Transfer’s `TransactionID` in Source 3. Incomplete e-Transfers appear only in the Interac portal and have no matching core banking transaction.
+- **Devices per customer.** A customer may use one or more distinct devices (`DeviceID`) across sessions.
+- **True IP availability.** Some sessions may have no `TrueIP`. In those sessions, leave `TrueIP`, `TrueIPCity`, `TrueIPCountry`, `TrueIPProvince`, and `TrueIPTimeZoneOffset` empty.
+
+### Device data availability
+
+Keep each transaction in Source 3. Generate a linked device record in Source 4 according to whether the customer used the Pomo app.
+
+| Transaction | `CustomerInitiated` | `IsAutoDepositEnabled` | Device data in Source 4 |
+|---|---|---|---|
+| Incoming e-Transfer (`RTP`, `credit`) with manual acceptance | `false` | `false` | Link the device record from the session in which the recipient logged in to accept the transfer. |
+| Incoming e-Transfer (`RTP`, `credit`) with auto-deposit | `false` | `true` | No linked device record. The deposit happens automatically without the recipient opening the app. |
+| Incoming or outgoing EFT (`ACH`, `credit` or `debit`) initiated by another party | `false` | `NULL` | No linked device record. The customer did not use the app to initiate the EFT. |
+
+### Distribution guidelines for Sources 2–4
+
+Use the counts specified in Source 1. For Sources 2–4, use the following approximate distributions.
+
+- **Source 2 — Location.** Exclude Quebec and all cities in Quebec. Match each Canadian city to its province. Give Ontario the largest share of customers, followed by Alberta , Saskatchewan, and British Columbia. Include other served provinces in smaller proportions.
+- **Source 2 — Age.** Generate a broad age range, with most customers under 45.
+- **Source 3 — Transaction mix.** Make incoming and outgoing e-Transfers the two most frequent categories, followed by substantially fewer incoming and outgoing EFTs. Keep non-customer-initiated EFTs rare and outgoing bill payments the least frequent of all.
+- **Source 3 — Test transactions.** For some customers, start a payment sequence with one or two small incoming e-Transfers, then have the customer send the funds out shortly afterward. Examples include receiving $1 and sending $1, receiving $1 and $4 and sending $5, or receiving $10 and sending $10.
+- **Source 3 — Balances.** In some scam-related cases, simulate rapid outflows that bring the account balance to zero after a payment or by day-end. Allow other balance patterns as well.
+- **Source 4 — Device signals.** Use similar patterns for scam-related and other sessions. Keep bot, remote desktop, proxy, and VPN risk levels generally low, with modest variation across sessions. Make emulator and incognito use uncommon. Let battery level and charging status vary naturally.
 
