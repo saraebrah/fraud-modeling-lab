@@ -1,0 +1,22 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.env
+
+# All datasets
+data/
+
+# Synthetic data generation
+src/data_generation/
+notebooks/data_generation/
+
+# Data generation tests
+tests/test_customer_dim.py
+tests/test_sources.py
+
+# Internal documentation
+doc.md
+
+# Jupyter
+.ipynb_checkpoints/
