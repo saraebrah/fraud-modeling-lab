@@ -2,126 +2,134 @@
 
 Pomo has seen customers receive proceeds of fraud or scams through incoming e-Transfers from other financial institutions and send money out shortly afterward. The money usually leaves by e-Transfer, sometimes by EFT or bill payment. The sending institution may take days to confirm the fraud or scam.
 
-**We chose Approach 3 with expanded eligibility.** Pomo scores incoming and outgoing e-Transfers, incoming and outgoing EFTs, and outgoing bill payments if **either or both** of these conditions hold across the customer’s Pomo accounts at scoring time.
+**What are we trying to predict?** When a customer makes or receives a payment, how likely is it that another financial institution will later confirm that at least one incoming e-Transfer attempted in the past 48 hours was linked to fraud or a scam?
 
-- **Within the past 48 hours**, a completed incoming e-Transfer from another financial institution posted to the customer’s account. The current incoming e-Transfer counts when it posts.
-- **Within the past 30 days**, Pomo received a fraud or scam confirmation for one of the customer’s incoming e-Transfers, whether completed or failed.
+Both completed and failed incoming e-Transfers count. We use 48 hours because customers who receive fraudulent funds often move them within minutes or hours, sometimes up to two days later.
 
-Both windows roll forward with each transaction. A confirmation can make subsequent transactions eligible. Receiving the confirmation alone does not run the model.
+**We chose Approach 2.** Pomo assesses every incoming and outgoing transaction. We run the model unless Pomo already knows that at least one of those recent incoming e-Transfers was linked to fraud or a scam.
 
-The score still estimates the probability that another financial institution will later confirm fraud or a scam for **at least one completed incoming e-Transfer from the past 48 hours**. The 30-day rule changes which transactions get scored. The target stays the same.
+## Three scoring approaches we considered
 
-### When does Approach 3 run the model?
-
-| Completed incoming e-Transfer in the past 48 hours? | Confirmation received in the past 30 days? | Score the current transaction? |
+| Approach | When Pomo scores | Main trade-off |
 |---|---|---|
-| Yes | Yes | Yes, once |
-| Yes | No | Yes |
-| No | Yes | Yes |
-| No | No | No |
+| 1. Outgoing requests only | When the customer requests an outgoing e-Transfer, EFT, or bill payment. | Pomo can act at this point, but the first score waits for an outgoing payment request. If the customer never requests an outgoing payment, there’s no score. |
+| **2. Every transaction (selected)** | At `TransactionTimestamp` for each incoming or outgoing e-Transfer, incoming or outgoing EFT, and outgoing bill payment. Skip prediction if the answer is already known. | This runs the model more often, but it covers transactions even when Pomo can’t see a recent failed attempt. |
+| 3. Transactions that meet an eligibility condition | Only if the customer has a recent completed incoming e-Transfer or a recent fraud or scam confirmation. | This reduces the number of predictions but misses cases where the only recent attempt failed and the confirmation hasn’t arrived. |
 
-For example, an incoming e-Transfer fails on July 1. Pomo receives a scam confirmation on July 3. On July 5, the customer requests an outgoing EFT. No incoming e-Transfer has posted in the past 48 hours. Pomo scores the EFT because of the July 3 confirmation.
+**Why did we choose Approach 2?** We initially considered requiring a completed incoming e-Transfer or a prior confirmation (had chosen count of failed/completed e-Transfers within the last 30 days). That seemed reasonable when we were only looking for money that entered Pomo. But we also want to detect failed attempts. The absence of a completed incoming e-Transfer in **Transaction Fact** does not necessarily mean there were no incoming e-Transfer attempts associated with fraud or scams. There may have been failed attempts that Pomo is not yet aware of. That’s why we assess the customer’s other transactions in both cases.
 
-**What this means for the target.** In that example, the label is always `0` because there is no completed incoming e-Transfer in the 48-hour window to confirm. The score cannot tell Pomo whether the outgoing EFT itself is suspicious.
+Each time the model runs, it calculates a fresh score using the information available at that moment, including any activity since the previous assessment. The new score may increase, decrease, or remain unchanged. Each transaction retains its original score.
 
 ## Data gap for failed incoming e-Transfers
 
 The **Transaction Fact** table records only completed transactions. A failed e-Transfer appears in **Fraud Confirmations** only if another institution later confirms fraud or a scam. Using that report to score an earlier transaction would give the model information Pomo didn’t have at the time.
 
-| Option | How Pomo would use failed e-Transfers |
+| Option | What it would mean for Pomo |
 |---|---|
-| 1. Exclude them from the model | Keep them for separate analysis. |
-| 2. Obtain real-time data | Score attempts as they happen using a feed of all incoming e-Transfer attempts, including those that never receive a fraud report. |
-| **3. Use past confirmations (selected)** | Once Pomo receives a confirmation, use it for both scoring eligibility and historical features for the next 30 days. |
+| 1. Exclude failed attempts | We could identify confirmed fraud involving money that reached Pomo, but we would miss attempts to bring in fraudulent funds. |
+| 2. Score failed attempts as they happen | We would need a real-time feed of incoming attempts, including those that never receive a fraud report. Our current data doesn’t provide this. |
+| **3. Include failed attempts when assigning labels (selected)** | A later confirmation can tell us that a failed attempt occurred before a transaction we scored. We can use that outcome to label the transaction during training. |
 
-**We chose Option 3 for failed transfers.** Pomo cannot score a failed incoming e-Transfer when it happens. Once Pomo receives a confirmation, it can score subsequent transactions under the 30-day rule. The failed e-Transfer stays outside the 48-hour target.
+A failed attempt doesn’t get its own row in **Transaction Fact**. It can still affect the label of another transaction. The example below shows how.
 
-**Historical features.** During data processing, we’ll calculate two counts for each customer as of each transaction. Count each incoming e-Transfer once if Pomo received a fraud or scam confirmation for it in the preceding **30 days**. Use the confirmation receipt time, regardless of when the transfer occurred.
+## What should happen during inference?
 
-- `ConfirmedCompletedCount30D` counts completed incoming e-Transfers that meet this condition.
-- `ConfirmedFailedCount30D` counts failed incoming e-Transfers that meet this condition.
+Assume transaction A is an incoming e-Transfer within our target lookback window, and transaction B is the transaction being assessed. In both scenarios, A failed and B is an outgoing EFT. The customer had no other incoming e-Transfers or confirmations. The only difference is when Pomo received the scam confirmation for A.
 
-If either count is greater than zero, the transaction meets the 30-day eligibility condition. Both counts also serve as model features. In the July 5 example, the July 3 report contributes to `ConfirmedFailedCount30D`.
+| | Scenario 1 | Scenario 2 |
+|---|---|---|
+| A — Failed incoming e-Transfer | July 1, 8 a.m. | July 1, 8 a.m. |
+| B — Outgoing EFT request | July 2, 10 a.m. | July 2, 10 a.m. |
+| Fraud confirmation for A | July 5 | July 1, noon |
+| Is fraud already known when B occurs? | No | Yes |
+| Run the model for B? | **Yes** | **No** |
 
+In Scenario 1, Pomo sees the outgoing EFT on July 2 but doesn’t yet know about the failed incoming e-Transfer. If we required a recent completed incoming e-Transfer or a prior confirmation, we would skip this EFT.
+
+In Scenario 2, we already know the answer to our prediction question. **We can handle that risk through a deterministic rule without requiring a machine learning model.**
 
 ## Scoring assumptions
 
+- **When do we score a transaction?** In this simulation, `TransactionTimestamp` in **Transaction Fact** represents the scoring time for every transaction type, including non-customer-initiated EFTs. We measure the 48-hour lookback and all feature lookbacks from that time.
+- **Which accounts count?** Use all Pomo accounts belonging to the same `CustomerID`. An incoming e-Transfer directed to account A can affect the assessment of an outgoing payment from account B.
+- **What can the model know?** Use only information available when Pomo scores the transaction. For example, the model can use the amount a customer requests to send. It cannot use the outcome of that request before Pomo knows it.
+- **What does the score mean?** Suppose there were three incoming e-Transfer attempts in the past 48 hours. A score of 85% means the model estimates an 85% chance that another financial institution will later confirm **at least one of the three** was linked to fraud or a scam. The score doesn’t identify which one or how much of an outgoing payment came from it.
 - **Final historical labels.** We assume **Fraud Confirmations** contains all final fraud and scam confirmations for the historical data used in training, validation, and testing. We can assign labels directly from this table without an additional waiting period.
+- **When does customer history begin?** The simulation starts on July 30, 2026. We assume all accounts start with a zero balance and customers have no earlier transaction history. We keep transactions from the first day and use the history available so far, even when the 48-hour target window or a feature lookback extends before July 30.
 
-- **Incoming e-Transfers.** Only completed incoming e-Transfers from other financial institutions count toward the 48-hour target. Confirmations for both completed and failed incoming e-Transfers count toward 30-day eligibility.
-- **Which accounts count?** Use all Pomo accounts belonging to the same `CustomerID`. An incoming e-Transfer that posts to account A can make a payment from account B eligible for scoring.
-- **What can the model know?** Use only information available when Pomo scores the event. For an incoming e-Transfer or EFT, use the time it posts. For an outgoing payment, use the request time.
-- **Score interpretation.** Suppose a customer received three completed incoming e-Transfers from other financial institutions in the past 48 hours. A score of 85% means the model estimates an 85% chance that another financial institution will later confirm **at least one of the three** was linked to fraud or a scam. The score doesn’t tell us which one.
+## Which transactions enter the modeling dataset?
 
-## Three scoring approaches we considered
+We start with **Transaction Fact**, which contains all completed transactions. Each transaction is a candidate for one training row. Keep the full history for feature engineering. Even a transaction we exclude from training can provide useful context when we assess a later transaction.
 
-We considered three ways to decide when to run the model. Each approach uses one training row per scoring event.
+We use the following two steps. The first applies to training and live prediction. The second applies only when we have the historical outcomes.
 
-| Approach | When Pomo scores | Main trade-off |
+### Step 1 — Check for already-known fraud
+
+At the time of transaction B, look back 48 hours across the customer’s accounts. **Had Pomo already received a fraud or scam confirmation for any incoming e-Transfer attempted during that window?**
+
+Count both completed and failed incoming e-Transfers from other financial institutions. If B itself is one of these incoming e-Transfers, include it in the window.
+
+- **Yes.** Exclude B from training and skip the model in production. This applies even if other attempts in the window are still unconfirmed.
+- **No.** Include B in training and run the model in production.
+
+**What if Pomo already knows about one scam but hasn’t discovered another?**
+
+Suppose two incoming e-Transfers occurred in the 48 hours before an outgoing EFT. Pomo received a scam confirmation for the first before the EFT request. The confirmation for the second arrived the next day.
+
+We exclude the EFT from training and skip the model for that request. The first confirmation already answers our question about whether **at least one** incoming e-Transfer was linked to fraud or a scam. The trade-off is that the model won’t assess the second transfer separately at that point.
+
+### Step 2 — Assign the training label
+
+For each remaining transaction, check the finalized **Fraud Confirmations** table. **Did Pomo subsequently receive a fraud or scam confirmation for any of those incoming e-Transfers?**
+
+| Actual label for B | What happened? |
+|---|---|
+| `1` | Pomo received a confirmation after B for at least one completed or failed incoming e-Transfer in the window. |
+| `0` | No such confirmation was recorded. This includes cases with no incoming e-Transfer attempts in the window. |
+
+**Back to the July example.** In Scenario 1, the July 2 EFT receives a training label of `1`. The failed attempt happened 26 hours before the EFT. **The 48-hour window tells us when the attempt must have occurred.** The confirmation can arrive days later, as it did on July 5.
+
+In Scenario 2, we excluded the EFT in Step 1, so it receives no training label. If Pomo had never received a report for A, the EFT would have stayed in the training dataset with label `0`.
+
+One confirmed attempt can give several transactions a positive label if each occurred within 48 hours of the attempt and before Pomo received the confirmation.
+
+### Which timestamps do we need?
+
+| Timestamp | Where it comes from | What it tells us |
 |---|---|---|
-| 1. Eligible outgoing requests only | Score an outgoing e-Transfer, EFT, or bill payment if the customer received a completed incoming e-Transfer from another financial institution in the past 48 hours. | Pomo can act at this point, but the first score waits for an outgoing payment request. |
-| 2. Every transaction | Score every incoming and outgoing transaction. | If no incoming e-Transfer from another financial institution was completed during the lookback window, the target is automatically `0`. Including these easy cases can inflate accuracy. |
-| **3. Every transaction that meets either eligibility condition (selected)** | Score all incoming and outgoing transactions when the customer has a completed incoming e-Transfer in the past 48 hours or a fraud or scam confirmation received in the past 30 days. | Pomo can reassess risk as the customer transacts. Transactions eligible only through the 30-day rule always have a target of `0`. |
-
-We chose Approach 3 so Pomo can score a transaction as soon as an incoming e-Transfer posts and continue scoring after a recent fraud or scam confirmation. Approach 1 would make Pomo wait for an outgoing request. Approach 2 would also score transactions that meet neither condition.
-
-Each eligible transaction receives a fresh score based on the information available at that moment, including any new transaction activity since the previous assessment. The new score may increase, decrease, or remain unchanged. Each transaction retains its original score.
+| `TransactionTimestamp` for a completed incoming e-Transfer | In **Fraud Confirmations**, this matches the timestamp in **Transaction Fact** exactly. Match `ReferenceNumber` to `TransactionID` to verify it. | Did the completed transfer fall within the 48-hour window? |
+| `TransactionTimestamp` for a failed incoming e-Transfer | **Fraud Confirmations** stores the simulated time of the original attempt. Failed attempts have no row in **Transaction Fact**. | Did the failed attempt fall within the same window? |
+| `ConfirmationReceivedAt` | **Fraud Confirmations** | Did Pomo already know about the fraud when it assessed the transaction, or did it learn about it later? |
 
 ## Time windows for eligibility, labels, and features
 
-| Window | Question it answers | How many windows? | How to apply it |
-|---|---|---|---|
-| Eligibility | Should Pomo score this transaction? | **Two rolling windows. Either one can qualify the transaction.** | Check for a completed incoming e-Transfer from another financial institution in the past **48 hours** or a confirmation Pomo received in the past **30 days** for a completed or failed incoming e-Transfer. |
-| Target lookback | Which incoming e-Transfers can determine the label? | **One rolling 48-hour window.** | Include only incoming e-Transfers from other financial institutions that posted during this window, including the current one if applicable. |
-| Feature lookback | What can the customer’s history tell us about this transaction? | **As many windows as needed.** We’ll choose the lookback for each feature as we develop it. | Both fraud and scam confirmation counts use the **30 days** before scoring, based on when Pomo received each confirmation. We’ll choose the windows for counting distinct e-Transfer senders and recipients later. |
+| Task | Lookback | Training | Validation | Testing | Live prediction |
+|---|---|---|---|---|---|
+| Check for already-known fraud | 48 hours | Yes | Yes | Yes | Yes |
+| Assign the actual label | Same 48 hours | Yes | Yes | Yes | No |
+| Calculate features | Chosen per feature | Yes | Yes | Yes | Yes |
 
-| Window | Training | Validation | Testing | Live prediction |
-|---|---|---|---|---|
-| Eligibility (48 hours or 30 days) | Yes | Yes | Yes | Yes |
-| Assign the target label using the 48-hour lookback | Yes | Yes | Yes | No |
-| Feature lookback | Yes | Yes | Yes | Yes |
-
-Apply the same eligibility and feature rules when reconstructing historical predictions and scoring live transactions. Only confirmations Pomo had received by scoring time can affect eligibility or features. Later confirmations are used to assign historical labels.
+The model produces a probability during live prediction. We assign the actual label only when working with historical outcomes. In Scenario 1, the July 5 report helps us assign the label, but it cannot be a feature for the July 2 prediction.
 
 ### Example of feature lookbacks
 
-The 30-day window for confirmation counts is agreed. The other lookback periods below are illustrative.
+**The features below are examples only.** We’ll decide during feature engineering which ones to use and how far back to look for each. We can choose as many different windows as we need.
 
-At 8:20 a.m., a customer requests a $1,900 e-Transfer. A $2,000 incoming e-Transfer posted 15 minutes earlier. Last week, Pomo received a scam confirmation for a separate failed e-Transfer.
+At 8:20 a.m., a customer requests a $1,900 e-Transfer. A $2,000 incoming e-Transfer posted 15 minutes earlier.
 
 | Feature calculated at 8:20 a.m. | Lookback | Example value |
 |---|---|---:|
 | Completed incoming e-Transfers | 1 hour | 1 |
-| Fraud or scam confirmations received for failed incoming e-Transfers | 30 days | 1 |
 | Money received through completed e-Transfers | 1 hour | $2,000 |
 | Distinct e-Transfer senders | 7 days | 4 |
 | Average amount of prior outgoing e-Transfers | 30 days | $150 |
 
-The $2,000 incoming e-Transfer and last week’s confirmation each qualify the request under Approach 3. Pomo scores it once. The 30-day average shows that the new request is more than 12 times the customer’s usual amount.
+The 1-hour window tells us how much money just came in. The 30-day average tells us the current $1,900 request is more than 12 times the customer’s usual outgoing e-Transfer amount.
 
-## Which transactions enter the modeling dataset?
+## Training dataset creation
 
-Keep all transactions in **Transaction Fact** for feature engineering. An ineligible transaction can still provide historical context for a later eligible transaction. Use only information available at scoring time and within each feature’s lookback window.
+The final dataset has **one row per transaction the model would score**.
 
-Apply the eligibility filter when building the final modeling dataset. Include one row per eligible transaction so the model trains on the same types of transactions it will score during inference.
-
-### Training dataset creation
-
-We start with **Transaction Fact**, which contains all completed transactions.
-
-1. Apply the eligibility criteria to identify transactions that qualify for scoring. Keep the full transaction history available for feature engineering.
-2. Engineer features for each eligible transaction using **Customer Dim**, **Transaction Fact**, **Device Fact**, and **Fraud Confirmations**. Use only information available at scoring time.
-3. Create the target column using the 48-hour target lookback and finalized **Fraud Confirmations**.
-
-## Target variable definition
-
-For each eligible transaction, identify all incoming e-Transfers from other financial institutions that posted to the customer’s accounts in the preceding 48 hours. Include the current transaction if it is itself a completed incoming e-Transfer from another financial institution. Match the e-Transfer reference numbers against **Fraud Confirmations**.
-
-| Target | Definition |
-|---|---|
-| `1` | After scoring, Pomo received a fraud or scam confirmation for at least one of those incoming e-Transfers. |
-| `0` | No such confirmation arrived after scoring, or there were no completed incoming e-Transfers in the 48-hour window. |
-
-One incoming e-Transfer confirmed as fraud or a scam can give multiple transactions a positive label.
-
-When evaluating the model, report results separately for transactions with a completed incoming e-Transfer in the past 48 hours. Including transactions eligible only through past confirmations can inflate overall accuracy because their labels are always `0`.
+1. Start with **Transaction Fact** and exclude transactions for which Pomo already knew the answer at scoring time.
+2. Engineer features for each remaining transaction using **Customer Dim**, **Transaction Fact**, **Device Fact**, and **Fraud Confirmations**. Use only information available at scoring time.
+3. Add the actual label using the 48-hour target lookback and finalized **Fraud Confirmations**.
