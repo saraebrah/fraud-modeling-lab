@@ -444,3 +444,212 @@ Count a pair when its second transaction occurs, including the current transacti
 - [ ] Compare the positive rate for outgoing payments with feature values of `1` and `0`. Exclude nulls from this comparison.
 - [ ] Among payments made a similar number of minutes after a manually accepted incoming e-Transfer, does the positive rate differ between same-session and separate-session payments?
 - [ ] How often was the manually accepted incoming e-Transfer later confirmed as intercepted in each group?
+
+## Historical fraud and scam confirmations
+
+For each transaction Pomo scores, use only confirmations received for that customer by scoring time (`TransactionTimestamp` in **Transaction Fact**). Keep one row per scored transaction.
+
+| Feature name | Source | Definition | Business rationale |
+|---|---|---|---|
+| `ConfirmedFraudOrScamCount30D` | **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `ConfirmationReceivedAt`, `TransactionTimestamp` | Count completed and failed incoming e-Transfers for which Pomo received a fraud or scam confirmation in the **past 30 days**. Count each `ReferenceNumber` once. Use `0` if none qualify. | The total includes incoming e-Transfers linked to fraud or scams even when the funds never reached Pomo. |
+| `ConfirmedFailedIncomingETransferCount30D` | **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `IsCompleted`, `ConfirmationReceivedAt`, `TransactionTimestamp` | Count distinct `ReferenceNumber` values for failed incoming e-Transfers (`IsCompleted = false`) that Pomo received a fraud or scam confirmation for in the **past 30 days**. Use `0` if none qualify. | Failed attempts never appear in Transaction Fact. Earlier confirmations can reveal repeated attempts to send fraud or scam proceeds to the same customer. |
+| `ConfirmedCompletedIncomingETransferCount30D` | **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `IsCompleted`, `ConfirmationReceivedAt`, `TransactionTimestamp` | Count distinct `ReferenceNumber` values for completed incoming e-Transfers (`IsCompleted = true`) for which Pomo received a fraud or scam confirmation in the **past 30 days**. Use `0` if none qualify. | Customers who previously received confirmed fraud or scam proceeds may receive them again. This count captures cases where the funds reached Pomo. |
+| `DaysSinceLastFraudOrScamConfirmationReceived` | **Transaction Fact** — `CustomerID`, `TransactionTimestamp`. **Fraud Confirmations** — `CustomerID`, `ConfirmationReceivedAt` | Count full 24-hour periods from the latest fraud or scam confirmation Pomo received for the customer to scoring time. Use all available history for both completed and failed incoming e-Transfers. Use `0` if less than 24 hours have passed and null if Pomo has received no confirmation. | Pomo may receive confirmations weeks apart for two customers with identical 30-day counts. This feature also distinguishes older confirmations from no known history. |
+| `DistinctConfirmedSenderFICount30D` | **Fraud Confirmations** — `CustomerID`, `SenderFI`, `ConfirmationReceivedAt`, `TransactionTimestamp` | Count distinct sending financial institutions (`SenderFI`) across completed and failed incoming e-Transfers for which Pomo received a fraud or scam confirmation in the **past 30 days**. Count each institution once per customer. Use `0` if no confirmations qualify. | **Optional candidate.** Incoming e-Transfers linked to fraud or scams at several sending institutions may indicate a broader pattern of activity. |
+| `ConfirmedCompletedIncomingETransferAmountSum30D` | **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `IsCompleted`, `Amount`, `ConfirmationReceivedAt`, `TransactionTimestamp` | Sum `Amount` for completed incoming e-Transfers (`IsCompleted = true`) for which Pomo received a fraud or scam confirmation in the **past 30 days**. Include each `ReferenceNumber` once. Use `0` if none qualify. | **Optional candidate.** A larger total indicates greater past financial exposure. It may have little bearing on whether a recent incoming e-Transfer, completed or failed, will later be linked to fraud or a scam. |
+| `DistinctConfirmedIncomingETransferDays30D` | **Fraud Confirmations** — `CustomerID`, `ConfirmationReceivedAt`, `TransactionTimestamp` | Use `ConfirmationReceivedAt` to select fraud or scam confirmations Pomo received for the customer in the **past 30 days**. Count distinct calendar dates from `TransactionTimestamp` for the underlying completed and failed incoming e-Transfers. Count each day once. Use `0` if none qualify. | The same number of confirmed incoming e-Transfers may occur on a single day or across several days. |
+| `MaxConfirmedIncomingETransferCountWithin24H` | **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `TransactionTimestamp`, `ConfirmationReceivedAt` | Across all of the customer’s accounts, consider every completed or failed incoming e-Transfer for which Pomo received a fraud or scam confirmation by scoring time. Use `TransactionTimestamp` to find the largest number of distinct `ReferenceNumber` values in any **rolling 24-hour window** across all available history. Use `0` if none qualify. | **Optional candidate.** Several confirmed transfers may occur close together across midnight. The rolling maximum captures these clusters even when the transfers fall on different calendar days. |
+| `OutgoingAmountToSelectedServicesAfterConfirmedIncomingETransfer30D` | **Transaction Fact** — `CustomerID`, `TransactionID`, `TransactionTimestamp`, `TransactionType`, `ActionType`, `CounterpartyName`, `TransactionAmount`. **Fraud Confirmations** — `CustomerID`, `TransactionTimestamp`, `IsCompleted`, `ConfirmationReceivedAt` | Sum the customer’s outgoing e-Transfers to Shakepay, Gigadat, or DC Bank in the **past 30 days** that followed a completed incoming e-Transfer by **at most 48 hours**. Pomo must have received a fraud or scam confirmation for that incoming transfer by scoring time. Use `0` if no payments qualify. | This measures how much the customer sent to these providers soon after receiving confirmed fraud or scam proceeds. Timing alone cannot establish which funds paid for each transfer. |
+| `DaysSinceLastConfirmedFraudOrScamIncomingETransferOccurred` | **Transaction Fact** — `CustomerID`, `TransactionTimestamp`. **Fraud Confirmations** — `CustomerID`, `TransactionTimestamp`, `ConfirmationReceivedAt` | Consider all completed and failed incoming e-Transfers for which Pomo had received a fraud or scam confirmation by scoring time. Use the latest `TransactionTimestamp` among those transfers in **Fraud Confirmations**. Count full 24-hour periods from that timestamp to scoring time. Use null if no confirmation was available. | Confirmations can arrive late or out of order. The latest report may concern an older incoming e-Transfer. |
+| `MinutesBetweenLastTwoConfirmedFraudOrScamIncomingETransfers` | **Transaction Fact** — `CustomerID`, `TransactionTimestamp`. **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `TransactionTimestamp`, `ConfirmationReceivedAt` | Across all the customer’s accounts, consider all completed and failed incoming e-Transfers for which Pomo received a fraud or scam confirmation by scoring time. Count each `ReferenceNumber` once. Calculate the elapsed minutes between the two latest `TransactionTimestamp` values in **Fraud Confirmations**. Leave the value null if fewer than two transfers qualify. | Two customers may have the same number of confirmations and the same most recent transfer date. The gap shows whether their transfers occurred close together or days apart. |
+| `MedianMinutesBetweenConfirmedFraudOrScamIncomingETransfers` | **Transaction Fact** — `CustomerID`, `TransactionTimestamp`. **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `TransactionTimestamp`, `ConfirmationReceivedAt` | Across all the customer’s accounts, use all completed and failed incoming e-Transfers for which Pomo received a fraud or scam confirmation by scoring time. Count each `ReferenceNumber` once. Sort by `TransactionTimestamp` in **Fraud Confirmations** and take the median of the gaps in minutes between consecutive transfers. Leave the value null if fewer than **three transfers (provisional)** qualify. | **Optional candidate.** The median captures the customer’s typical interval when the latest gap is unusually long or short. |
+| `DaysFromOnboardingToFirstConfirmedFraudOrScamIncomingETransfer` | **Customer Dim** — `CustomerID`, `OnboardingDate`. **Transaction Fact** — `CustomerID`, `TransactionTimestamp`. **Fraud Confirmations** — `CustomerID`, `TransactionTimestamp`, `ConfirmationReceivedAt` | Across all the customer’s accounts, consider completed and failed incoming e-Transfers for which Pomo received a fraud or scam confirmation by scoring time. Count calendar days from `OnboardingDate` to the date of the earliest qualifying `TransactionTimestamp` in **Fraud Confirmations**. Use `0` for the onboarding date and null if no transfer qualifies. | Customers with the same tenure today may have first received an incoming e-Transfer linked to fraud or a scam at very different points in their relationship with Pomo. |
+| `TransactionCountBeforeFirstConfirmedFraudOrScamIncomingETransfer` | **Transaction Fact** — `CustomerID`, `TransactionID`, `TransactionTimestamp`. **Fraud Confirmations** — `CustomerID`, `TransactionTimestamp`, `ConfirmationReceivedAt` | Among completed and failed incoming e-Transfers for which Pomo received a fraud or scam confirmation by scoring time, find the earliest `TransactionTimestamp` in **Fraud Confirmations**. Count distinct completed transactions of all types and directions across the customer’s accounts strictly before that time. Use `0` if no transactions preceded the transfer and null if no confirmation was available. | Two customers may have been with Pomo for the same number of days before their first confirmed fraud or scam case. This count distinguishes an inactive customer from one who had already used Pomo regularly. |
+| `HasPriorConfirmedFraudOrScamFromSameSender` | **Transaction Fact** — `CustomerID`, `CounterpartyID`, `TransactionID`, `TransactionTimestamp`, `TransactionType`, `ActionType`. **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `IsCompleted`, `ConfirmationReceivedAt` | For an incoming e-Transfer (`RTP`, `credit`), use `1` if Pomo had received a fraud or scam confirmation by scoring time for any earlier completed incoming e-Transfer with the same `CustomerID` and `CounterpartyID`. Search all prior history across the customer’s accounts. Match the earlier `TransactionID` to `ReferenceNumber`. Use `0` if no match exists and null for other transactions. | **Optional candidate for real data.** A scam victim may send several payments to the same recipient. A previous confirmation involving that sender and recipient may help identify repeat payments. |
+| `OtherCustomersWithConfirmedTransfersFromSameSenderCount` | **Transaction Fact** — `CustomerID`, `CounterpartyID`, `TransactionID`, `TransactionTimestamp`, `TransactionType`, `ActionType`. **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `IsCompleted`, `ConfirmationReceivedAt` | For an incoming e-Transfer (`RTP`, `credit`), count distinct **other** Pomo customers who previously received a completed incoming e-Transfer from the same `CounterpartyID` that Pomo knew was linked to fraud or a scam by scoring time. Match each earlier `TransactionID` to `ReferenceNumber` for that recipient. Use all prior history and count each customer once across all accounts. Use `0` if none qualify and null for other transactions. | **Optional candidate for real data.** Previous cases involving the same sender and other recipients may help identify risk even when the current customer has little transaction history. |
+| `HasPreviouslyPaidRecipientWithin48HOfConfirmedIncomingETransfer` | **Transaction Fact** — `CustomerID`, `CounterpartyID`, `TransactionTimestamp`, `TransactionType`, `ActionType`. **Fraud Confirmations** — `CustomerID`, `TransactionTimestamp`, `IsCompleted`, `ConfirmationReceivedAt` | For an outgoing e-Transfer (`RTP`, `debit`), search all prior payments by the same customer across all accounts. Use `1` if an earlier outgoing e-Transfer to the same `CounterpartyID` occurred within **48 hours after** the customer received a completed incoming e-Transfer that Pomo had confirmed as fraud or scam by the current scoring time. Use `0` if no earlier payment qualifies and null for other transactions. | A customer may repeatedly use the same recipient to move funds out after receiving fraud or scam proceeds. Timing alone cannot establish where the money came from or whether the recipient was involved. |
+| `HistoricalConfirmedIncomingETransferRate` | **Transaction Fact** — `CustomerID`, `TransactionID`, `TransactionTimestamp`, `TransactionType`, `ActionType`. **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `IsCompleted`, `ConfirmationReceivedAt` | Across all of the customer’s accounts, count completed incoming e-Transfers (`RTP`, `credit`) that occurred **more than 48 hours before scoring**. Of those, count how many Pomo knew were linked to fraud or a scam by scoring time. Divide the confirmed count by the total. Match `TransactionID` to `ReferenceNumber` and count each transfer once. Exclude failed attempts from both counts. Use `0` if none were confirmed and null if there were no qualifying transfers. | The same number of confirmations can represent a small or large share of a customer’s incoming activity. A high share may help identify customers who primarily use Pomo to move fraud or scam proceeds. |
+| `HistoricalConfirmedIncomingETransferAmountShare` | **Transaction Fact** — `CustomerID`, `TransactionID`, `TransactionTimestamp`, `TransactionType`, `ActionType`, `TransactionAmount`. **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `IsCompleted`, `ConfirmationReceivedAt` | Use the same completed incoming e-Transfers as `HistoricalConfirmedIncomingETransferRate` across all of the customer’s accounts, **more than 48 hours before scoring**. Sum `TransactionAmount` for transfers Pomo knew were linked to fraud or a scam by scoring time. Divide by the total amount of all qualifying transfers. Count each transfer once. Use `0` if none were confirmed and null if the denominator is zero. | A few confirmed transfers may account for most of the money a customer receives through e-Transfers. The share of dollars captures this pattern even when the share of transfers is low. |
+| `DistinctConfirmedIncomingETransferSenderCount30D` | **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `IsCompleted`, `ConfirmationReceivedAt`, `TransactionTimestamp`. **Transaction Fact** — `CustomerID`, `TransactionID`, `CounterpartyID` | Select completed incoming e-Transfers for which Pomo received a fraud or scam confirmation in the **30 days up to scoring time**. Match each `ReferenceNumber` to the same customer’s `TransactionID`. Count each distinct `CounterpartyID` once across all the customer’s accounts. Use `0` if none qualify. | **Optional candidate for real data.** Customers with the same number of confirmed incoming transfers may have received repeated payments from one sender or payments from several senders. |
+| `HistoricalRapidOutflowAfterConfirmedIncomingRate` | **Transaction Fact** — `CustomerID`, `TransactionID`, `TransactionTimestamp`, `TransactionType`, `ActionType`. **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `IsCompleted`, `ConfirmationReceivedAt` | Of all completed incoming e-Transfers that occurred **more than 48 hours before scoring** and that Pomo knew were linked to fraud or a scam by scoring time, calculate the share followed by a qualifying outgoing payment within **60 minutes**. | **Optional candidate.** Customers with similar confirmation histories may differ in how consistently they send money out soon after receiving fraud or scam proceeds. |
+| `IncomingETransfersFromPreviouslyConfirmedSendersCount48H` | **Transaction Fact** — `CustomerID`, `TransactionID`, `TransactionTimestamp`. **Transaction Fact** and **Fraud Confirmations** — `HasPriorConfirmedFraudOrScamFromSameSender` and `OtherCustomersWithConfirmedTransfersFromSameSenderCount` | At each transaction, count completed incoming e-Transfers across the customer’s accounts in the **past 48 hours**, including the current transfer if it qualifies. Count a transfer if, at receipt, Pomo already knew of an earlier confirmed fraud or scam involving the same sender and either this customer or another Pomo customer. Count each `TransactionID` once even if both conditions apply. Use `0` if none qualify. | **Optional candidate for real data.** This count preserves the sender’s prior history when scoring subsequent payments, including outgoing transactions where the sender features are null. |
+
+### Optional feature separation by fraud classification
+
+The table combines fraud and scam confirmations. To test whether the distinction helps either model, calculate each of the following features twice, filtering `FraudTypePrimary` to `CONFIRMED_FRAUD` for one version and `SCAM` for the other. Keep the same scoring cutoff, lookback, and rules for zero and null values.
+
+- `ConfirmedFraudOrScamCount30D`
+- `ConfirmedCompletedIncomingETransferCount30D`
+- `ConfirmedFailedIncomingETransferCount30D`
+- `DaysSinceLastFraudOrScamConfirmationReceived`
+- `DaysSinceLastConfirmedFraudOrScamIncomingETransferOccurred`
+- `MinutesBetweenLastTwoConfirmedFraudOrScamIncomingETransfers`
+- `MedianMinutesBetweenConfirmedFraudOrScamIncomingETransfers`
+- `DaysFromOnboardingToFirstConfirmedFraudOrScamIncomingETransfer`
+- `TransactionCountBeforeFirstConfirmedFraudOrScamIncomingETransfer`
+
+**Which timestamp determines whether a confirmation counts?**
+
+- Use `ConfirmationReceivedAt` for the rolling 30-day count. A confirmation becomes available when Pomo receives it and drops out of the count 30 days later.
+- Use `TransactionTimestamp` in **Fraud Confirmations** for the 48-hour target window. If Pomo already knows that a completed or failed incoming e-Transfer in that window was linked to fraud or a scam, [exclude the transaction from training and skip scoring](methodology.md#step-1--check-for-already-known-fraud). Only incoming e-Transfers older than 48 hours can contribute to the count on a scored row.
+
+For `MinutesBetweenLastTwoConfirmedFraudOrScamIncomingETransfers`, suppose the two latest qualifying incoming e-Transfers occurred at 9 a.m. and 11 a.m. on the same day. One completed and one failed. Once Pomo has both confirmations, the gap is `120` minutes, even if the reports arrived days apart.
+
+**How to calculate `OutgoingAmountToSelectedServicesAfterConfirmedIncomingETransfer30D`**
+
+1. Apply the 30-day window to the **outgoing payment time**. Find the customer’s outgoing e-Transfers (`RTP`, `debit`) to the three providers across all Pomo accounts.
+2. For each payment, look back 48 hours from that payment for a completed incoming e-Transfer to the same customer. The incoming transfer must precede the payment and can fall just outside the 30-day window.
+3. Include the payment if Pomo received confirmation for at least one such incoming transfer by the time of the transaction being scored. The confirmation can arrive after the payment. Add each outgoing `TransactionID` only once, even if several incoming transfers qualify.
+
+**How to calculate `HistoricalRapidOutflowAfterConfirmedIncomingRate`**
+
+1. For the denominator, count each confirmed incoming e-Transfer defined above once across all the customer’s accounts. Match `TransactionID` to `ReferenceNumber` for the same customer.
+2. For the numerator, apply the pairing rule from `RapidOutflowCount7D` across the full history. Count a transfer if the first outgoing e-Transfer, EFT, or bill payment follows within 60 minutes and before the next completed incoming e-Transfer. If another incoming e-Transfer arrives first, or no payment follows within 60 minutes, keep the original transfer in the denominator only.
+3. Divide the numerator by the denominator. Use `0` if none of the confirmed transfers had a qualifying payment and null if the customer had no qualifying confirmed transfers.
+
+### EDA considerations
+
+#### `ConfirmedFraudOrScamCount30D` and optional splits
+
+- [ ] Compare confirmation counts over the past 7, 14, 30, and 60 days and across all available history. Use `ConfirmationReceivedAt` and include only confirmations known at scoring time.
+- [ ] For each model (`IsFraud` and `IsScam`), compare the best single window with multiple windows together, such as 7 and 30 days. Does a recent concentration of confirmations improve validation results?
+- [ ] For each model (`IsFraud` and `IsScam`), compare the combined features with their fraud-only and scam-only versions. Does the split improve validation results? Recheck on real data because the simulation assigns classifications and completion status at random.
+- [ ] Within each classification, compare the count with a simple indicator of any confirmation. For customers with the same count, does it matter how many transfers completed?
+- [ ] Does knowing when the last confirmed incoming e-Transfer occurred or when Pomo received the last confirmation improve predictions beyond the count for that classification?
+- [ ] Check for redundancy. The total count equals both completed plus failed and fraud plus scam. Avoid including a total and both of its parts together in logistic regression. For either recency feature, the combined value is the smaller available day count. It is null only if both values are null.
+
+#### `ConfirmedFailedIncomingETransferCount30D`
+
+- [ ] How does the positive rate vary across transactions with zero, one, or multiple prior confirmations of failed attempts? How many distinct customers contribute to each group?
+- [ ] Does the count add predictive value beyond a binary indicator of any prior confirmation of a failed attempt?
+- [ ] Compare the 30-day window with 60 days and all available prior history.
+
+#### `ConfirmedCompletedIncomingETransferCount30D`
+
+- [ ] Compare positive rates across four groups based on prior confirmations of completed transfers only, failed attempts only, both, or neither.
+- [ ] Which count is more predictive on its own? Does keeping the two counts separate improve predictions compared with using their sum?
+- [ ] Compare the 30-day window with 60 days and all available prior history. Use the same window for both counts in each comparison.
+
+#### `DaysSinceLastFraudOrScamConfirmationReceived`
+
+- [ ] Does the positive rate decrease as more time passes since the last confirmation? Compare customers with no prior confirmation separately.
+- [ ] Does recency improve predictions beyond the two 30-day counts, especially when both counts are zero?
+- [ ] Does measuring recency separately for completed and failed incoming e-Transfers improve predictions over the combined feature?
+
+#### `DistinctConfirmedSenderFICount30D`
+
+**Synthetic data limitation.** The simulation assigns sending institutions at random. Use real data to assess whether the number of distinct institutions helps predict risk.
+
+- [ ] Among customers with the same number of confirmations in the past 30 days, does the positive rate vary with the number of distinct sending institutions?
+- [ ] Does this feature improve predictions beyond `ConfirmedCompletedIncomingETransferCount30D` and `ConfirmedFailedIncomingETransferCount30D`?
+- [ ] Does counting institutions separately for completed and failed incoming e-Transfers improve predictions over the combined count?
+
+#### `ConfirmedCompletedIncomingETransferAmountSum30D`
+
+- [ ] Among customers with the same number of confirmed completed transfers in the past 30 days, does the positive rate rise as the total amount increases?
+- [ ] Does adding the total amount improve predictions beyond confirmation counts and time since the last confirmation?
+
+#### `DistinctConfirmedIncomingETransferDays30D`
+
+**Synthetic data limitation.** Most incoming e-Transfers linked to fraud or scams in the simulation occur on different days, so the distinct day count often equals the transfer count.
+
+- [ ] Among customers with the same number of confirmed incoming e-Transfers, compare positive rates when the transfers occurred on one day versus several days. How many customers are in each group?
+- [ ] Does the number of distinct days improve predictions beyond the existing counts of completed and failed incoming e-Transfers linked to fraud or scams?
+
+#### `MaxConfirmedIncomingETransferCountWithin24H`
+
+- [ ] For customers with similar tenure and total confirmed transfer counts, how do the positive rates for `IsFraud` and `IsScam` vary with the maximum?
+- [ ] Does the maximum improve predictions beyond `DistinctConfirmedIncomingETransferDays30D` and the latest and median gaps? Repeat the comparison using the same 30 days of confirmations for both the maximum and the calendar-day count to isolate the effect of rolling windows.
+- [ ] Compare rolling windows of 12, 24, and 48 hours.
+- [ ] **Optional.** For each confirmed incoming e-Transfer known at scoring time, count qualifying transfers in the 24 hours ending at its occurrence, including the transfer itself. Does the median of these counts improve either model beyond the maximum?
+
+#### `OutgoingAmountToSelectedServicesAfterConfirmedIncomingETransfer30D`
+
+- [ ] Among customers with similar confirmed incoming amounts, does the positive rate vary with how much they sent to these providers within 48 hours?
+- [ ] Does this amount improve predictions beyond the existing 24-hour provider payment count and amount share, together with the 30-day confirmed incoming amount?
+
+#### `DaysSinceLastConfirmedFraudOrScamIncomingETransferOccurred`
+
+- [ ] For each model, compare time since the incoming e-Transfer occurred with time since Pomo received the confirmation. Does keeping both features improve predictions?
+
+#### `MinutesBetweenLastTwoConfirmedFraudOrScamIncomingETransfers`
+
+- [ ] Among customers with similar confirmation counts and equally recent confirmed incoming e-Transfers, do shorter gaps correspond to higher positive rates for `IsFraud` or `IsScam`?
+- [ ] For customers with at least three qualifying transfers, compare the latest gap with the average and shortest gaps between consecutive transfers.
+
+#### `MedianMinutesBetweenConfirmedFraudOrScamIncomingETransfers`
+
+With a three-transfer minimum, 913 eligible transactions across 80 customers have a value in the simulation. The remaining 97.4% have too little history.
+
+- [ ] Compare minimums of three and four qualifying transfers. How many transactions and distinct customers remain covered at each threshold?
+- [ ] For each model, compare the latest gap alone, the median gap alone, and both together. Does the median improve predictions enough to justify keeping it?
+
+#### `DaysFromOnboardingToFirstConfirmedFraudOrScamIncomingETransfer`
+
+- [ ] Among customers with similar tenure, how do the positive rates for `IsFraud` and `IsScam` vary with the time from onboarding to the first confirmed incoming e-Transfer? Examine customers with no prior confirmation separately.
+- [ ] Does this interval improve either model beyond `CustomerTenureDays` and time since the latest confirmation?
+- [ ] Check cases where confirmations arrive out of order. A later report about an earlier transfer can shorten the interval for subsequent scores. Earlier scores must retain the value known at the time.
+
+#### `TransactionCountBeforeFirstConfirmedFraudOrScamIncomingETransfer`
+
+- [ ] Do transactions involving customers with little or no preceding activity have higher positive rates for `IsFraud` or `IsScam`? Examine customers without a prior confirmation separately.
+- [ ] Does the relationship hold among customers with similar tenure and a similar interval between onboarding and their first confirmed incoming e-Transfer?
+- [ ] Does the transaction count improve either model beyond `DaysFromOnboardingToFirstConfirmedFraudOrScamIncomingETransfer`?
+
+#### `HasPriorConfirmedFraudOrScamFromSameSender`
+
+**Exclude from training on the current synthetic data.** Only one eligible incoming e-Transfer has a value of `1`. The simulation assigns sender identities differently depending on whether a transfer was reported, so it cannot reliably show how often these relationships recur.
+
+- [ ] In real data, how often does the same sender pay the same customer again after Pomo receives a confirmation?
+- [ ] Compare the positive rates for `IsScam` and `IsFraud` between incoming e-Transfers with and without a prior confirmed case involving the same sender.
+- [ ] For each model, does the sender match improve predictions beyond the customer’s overall confirmation history?
+
+#### `OtherCustomersWithConfirmedTransfersFromSameSenderCount`
+
+**Exclude from training on the current synthetic data.** Each of the 6,934 simulated sender identifiers appears with only one Pomo customer, so the count is always zero for incoming e-Transfers.
+
+- [ ] In real data, how often does an incoming e-Transfer have a sender linked to a confirmed case involving another Pomo customer?
+- [ ] How do the positive rates for `IsFraud` and `IsScam` vary with the number of other customers involved?
+- [ ] Does this count improve predictions for newly onboarded customers or customers with no prior confirmed case involving the same sender?
+
+#### `HasPreviouslyPaidRecipientWithin48HOfConfirmedIncomingETransfer`
+
+- [ ] Among outgoing e-Transfers to previously used recipients, compare the positive rates for `IsScam` and `IsFraud` when the flag is `1` versus `0`.
+- [ ] Does the relationship persist when customers have paid the recipient a similar number of times?
+- [ ] For each model, does the flag improve predictions beyond the customer’s overall confirmation history?
+
+#### `HistoricalConfirmedIncomingETransferRate`
+
+- [ ] As the historical rate rises, how do the positive rates for `IsFraud` and `IsScam` change? Does this feature improve either model beyond the existing confirmation counts?
+- [ ] Compare customers with few historical transfers against those with longer histories. Would a minimum transfer count help distinguish one confirmation out of one from a consistently high rate?
+- [ ] Delayed confirmations can temporarily lower the rate. How often do transfers in the denominator receive a confirmation after scoring? Use those later reports only for this check.
+
+#### `HistoricalConfirmedIncomingETransferAmountShare`
+
+- [ ] How do the positive rates for `IsFraud` and `IsScam` change as the share of confirmed dollars rises?
+- [ ] Does this share improve either model beyond `HistoricalConfirmedIncomingETransferRate`?
+- [ ] How often does a single large confirmed transfer account for most of the confirmed amount? Check how much the share changes when that transfer is removed from both totals.
+- [ ] Does the relationship hold for customers with few historical transfers? Would a minimum transfer count help?
+
+#### `DistinctConfirmedIncomingETransferSenderCount30D`
+
+`DistinctIncomingETransferSenderCount24H` counts all senders whose incoming e-Transfers were completed in the past 24 hours. This feature counts only senders linked to confirmations Pomo received in the past 30 days, even if the transfers occurred earlier.
+
+**Exclude from training on the current synthetic data.** Of 577 eligible transactions with at least two confirmed completed transfers in the window, only three had a repeated sender. The sender count therefore adds little variation beyond `ConfirmedCompletedIncomingETransferCount30D`.
+
+- [ ] In real data, compare customers with the same number of confirmed completed transfers. How do the positive rates for `IsScam` and `IsFraud` vary with the number of distinct senders?
+- [ ] Does the sender count improve either model beyond the confirmed completed transfer count?
+
+#### `HistoricalRapidOutflowAfterConfirmedIncomingRate`
+
+About 94% of eligible transactions in the simulation have no prior confirmed completed incoming e-Transfer. Keep these null values separate from a rate of zero.
+
+- [ ] For each of `IsScam` and `IsFraud`, does this rate improve predictions beyond `RapidOutflowRate7D` and the historical confirmation counts?
+- [ ] Compare rates based on one confirmed transfer with those based on several. Would requiring a minimum number of confirmed transfers improve predictions enough to justify the loss of coverage?
+
+#### `IncomingETransfersFromPreviouslyConfirmedSendersCount48H`
+
+**Exclude from training on the current synthetic data.** The simulation rarely reuses a confirmed sender for the same customer and never shares incoming sender identifiers across customers.
+
+- [ ] On real data, does the count improve predictions for subsequent outgoing payments? Evaluate `IsFraud` and `IsScam` separately.
+- [ ] For each model, does the count improve predictions over a binary indicator of at least one qualifying transfer?
