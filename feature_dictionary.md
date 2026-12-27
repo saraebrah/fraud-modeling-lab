@@ -653,3 +653,147 @@ About 94% of eligible transactions in the simulation have no prior confirmed com
 
 - [ ] On real data, does the count improve predictions for subsequent outgoing payments? Evaluate `IsFraud` and `IsScam` separately.
 - [ ] For each model, does the count improve predictions over a binary indicator of at least one qualifying transfer?
+
+## Device Fact features
+
+### Device sharing and historical fraud associations
+
+Join **Device Fact** to **Transaction Fact** on `SessionID`, keeping every transaction. Use `DeviceID` to link sessions across all available history. For each transaction, consider only device use strictly before its `TransactionTimestamp` and confirmations Pomo received by scoring time (`ConfirmationReceivedAt`).
+
+For all three features, use null if the current transaction has no device information. Use `0` if the device is known but has no qualifying history.
+
+| Feature name | Source | Definition | Business rationale |
+|---|---|---|---|
+| `OtherCustomersUsingDeviceCount` | **Device Fact** — `SessionID`, `DeviceID`. **Transaction Fact** — `SessionID`, `CustomerID`, `TransactionTimestamp` | Count distinct other Pomo customers who previously used the current device. Exclude the current customer and count each other customer once across all accounts and sessions. | People coordinating the movement of fraud proceeds may operate several customer profiles from one device. Legitimate household members may also share a device. |
+| `OtherCustomersWithPriorFraudOrScamConfirmationsUsingDeviceCount` | **Device Fact** and **Transaction Fact** — customers identified for `OtherCustomersUsingDeviceCount`. **Fraud Confirmations** — `CustomerID`, `ConfirmationReceivedAt` | Count each of those other customers once if Pomo had received at least one fraud or scam confirmation for a completed or failed incoming e-Transfer by scoring time. The transfer may have occurred on another device. | A shared device may link a customer with no known fraud history to other customers whose incoming e-Transfers were linked to fraud or scams. |
+| `HasPriorConfirmedIncomingETransferOnDevice` | **Device Fact** — `SessionID`, `DeviceID`. **Transaction Fact** — `SessionID`, `CustomerID`, `TransactionID`, `TransactionTimestamp`, `TransactionType`, `ActionType`, `IsAutoDepositEnabled`. **Fraud Confirmations** — `CustomerID`, `ReferenceNumber`, `IsCompleted`, `ConfirmationReceivedAt` | Use `1` if any customer, including the current customer, previously used this device to manually accept an incoming e-Transfer (`RTP`, `credit`, `IsAutoDepositEnabled = false`) that Pomo had confirmed as fraud or scam by scoring time. Match the earlier `TransactionID` to `ReferenceNumber` for the same customer. | The same device may be used repeatedly to accept fraudulent incoming e-Transfers. This flag identifies a direct link between the device and a confirmed transfer. |
+
+### Device history and consistency
+
+Use `SessionID` to link transactions to devices. Calculate both features across all accounts for the same customer. Device history starts with the first transaction Pomo can link to a device, so Pomo may have missed earlier app use.
+
+| Feature name | Source | Definition | Business rationale |
+|---|---|---|---|
+| `DistinctCustomerDeviceCount30D` | **Transaction Fact** — `CustomerID`, `SessionID`, `TransactionTimestamp`. **Device Fact** — `SessionID`, `DeviceID` | Count distinct devices observed for the customer in the **past 30 days** up to scoring time. Include the current device when available. If the current transaction has no device, still count devices observed earlier in the window. Use `0` if none were observed. | Several people may use different devices to operate one customer profile. Legitimate customers may also use several devices, so compare customers with similar activity levels. |
+| `DaysSinceCustomerFirstUsedDevice` | **Transaction Fact** — `CustomerID`, `SessionID`, `TransactionTimestamp`. **Device Fact** — `SessionID`, `DeviceID` | Count calendar days from the first observed transaction for the current `CustomerID` and `DeviceID` together to the current transaction. Use all history available at scoring time. Use `0` on the first observed day and null when the current device is unknown. | A customer with established transaction history may start using a different device to receive or send funds. Compare device history with customer tenure to distinguish this from a newly onboarded customer. |
+
+### Device associations with historical fraud and scam activity
+
+For the current `DeviceID`, use all prior activity across customers and accounts. Match completed incoming e-Transfers (`RTP`, `credit`) to **Fraud Confirmations** using `CustomerID` and `TransactionID` = `ReferenceNumber`. Use only device activity before scoring and confirmations received by scoring time. Link each transaction to **Device Fact** through its own `SessionID`.
+
+| Feature name | Source | Definition | Business rationale |
+|---|---|---|---|
+| `ConfirmedIncomingETransfersAcceptedOnDeviceCount` | **Device Fact**, **Transaction Fact**, **Fraud Confirmations** — same fields as `HasPriorConfirmedIncomingETransferOnDevice` | Count distinct incoming e-Transfers confirmed as fraud or scam that any customer manually accepted on this device (`IsAutoDepositEnabled = false`). | The count distinguishes one confirmed transfer from repeated use of the device to accept such transfers. |
+| `ConfirmedIncomingETransfersFollowedByOutgoingPaymentOnDeviceCount` | **Device Fact**, **Transaction Fact**, **Fraud Confirmations** — shared fields above plus `TransactionTimestamp`, `ActionType`, `CustomerInitiated`, `IsCompleted`, `ConfirmationReceivedAt` | Count distinct incoming e-Transfers confirmed as fraud or scam for which the recipient used this device to initiate at least one outgoing e-Transfer, EFT, or bill payment **within 48 hours after receipt**. Include manual and automatic deposits. The payment can precede the confirmation. | The outgoing payment can link a device to activity following an auto-deposit or a transfer accepted on another device. Timing alone cannot establish which funds the customer sent. |
+
+For each count, include a given incoming `ReferenceNumber` only once per device, even if the customer split the money across several payments. Use `0` for a known device with no qualifying history and null if the current device is unavailable. Both counts can optionally be split by `FraudTypePrimary` (`CONFIRMED_FRAUD` or `SCAM`).
+
+**Geographic checks to revisit with real data.** We set aside three ideas for now. `IsIPProvinceMatch` checks whether the IP province matches the customer’s registered province, `IsIPOutsideCanada` checks whether the IP address is outside Canada, and `IsIPCountryDifferentFromTrueIPCountry` compares the countries reported for `IP` and `TrueIP`. The simulated data shows no geographic mismatches or foreign IP addresses, so we can’t assess whether these checks help identify incoming e-Transfers linked to fraud or scams.
+
+**IP sharing to revisit with real data.** `OtherCustomersUsingIPCount24H` counts distinct other customers who used the current IP address in the 24 hours before scoring. `OtherCustomersWithPriorFraudOrScamConfirmationsUsingIPCount24H` counts how many of those customers had at least one fraud or scam confirmation for a completed or failed incoming e-Transfer by scoring time. The 24-hour window applies only to IP use. A shared IP can connect customers using different devices, though unrelated customers can also share a network. Each simulated session has a unique IP address, so both counts would always be zero when an IP is available.
+
+**Device and network risk signals to revisit during EDA.** Keep the original Device Fact fields and defer new features such as `ElevatedVPNOrProxySessionRatio30D`. The simulation assigned these signals randomly. With real data, first check whether fraud or scam confirmation rates for incoming e-Transfers vary by `VPNLevel`, `ProxyLevel`, or `ProxyType`. Give lower priority to remote desktop use, bot activity, emulators, rooted or jailbroken devices, and incognito mode.
+
+**Device data availability.** Keep `TrueIP` and `BatteryLevel` and defer `IsTrueIPAvailable` and `IsBatteryLevelAvailable`. When a transaction has no matching Device Fact record, leave both fields null. When a record exists, a missing `TrueIP` or a `BatteryLevel` of `-1` means that reading was unavailable. During EDA, compare positive rates for sessions with and without each reading. Revisit the flags only if availability adds information beyond existing features.
+
+### EDA considerations
+
+#### Device sharing counts
+
+**Exclude both sharing counts from training on the current synthetic data.** Each of the 2,618 simulated devices belongs to a single customer, so both counts are always zero when device information is available.
+
+- [ ] In real data, how do the positive rates for `IsFraud` and `IsScam` vary with the number of other customers using the device? Where possible, examine legitimate household sharing separately.
+- [ ] For devices shared by the same number of customers, does knowing how many of those customers have confirmed cases improve either model?
+
+#### `HasPriorConfirmedIncomingETransferOnDevice`
+
+**Evaluate on both synthetic and real data.** In the simulation, any earlier confirmed transfer on the device belongs to the same customer.
+
+- [ ] Among customers with a prior confirmed manually accepted incoming e-Transfer, compare positive rates when the current device was used to accept one of those transfers versus when a different device was used.
+- [ ] Does the flag improve either model beyond the customer’s confirmation history? Analyze transactions without device information separately.
+
+#### `DistinctCustomerDeviceCount30D`
+
+- [ ] Among customers with similar tenure and numbers of app sessions, do positive rates differ between those using one device and those using several? Examine customers with no observed devices separately.
+
+#### `DaysSinceCustomerFirstUsedDevice`
+
+- [ ] Compare the first observed day on a device with later days. Does the relationship with confirmed fraud or scams persist after accounting for customer tenure?
+- [ ] Recheck both device history features on real data. The simulation randomly assigns devices to sessions from each customer’s device pool.
+
+#### Linking devices to Fraud Confirmations
+
+- [ ] **Manual acceptance.** Match `ReferenceNumber` to `TransactionID` for the same customer, then join to Device Fact on `SessionID`. Among manually accepted incoming e-Transfers, compare confirmation rates by device count and device history.
+- [ ] **Subsequent payments.** For completed incoming e-Transfers, including auto-deposits, identify devices used for outgoing payments in the following 48 hours. Compare devices with and without this history when scoring later transactions. Check whether this adds information beyond `HasPriorConfirmedIncomingETransferOnDevice`.
+- [ ] Keep these links separate. Auto-deposits and failed incoming e-Transfers have no acceptance device. A later payment cannot establish which funds were sent. When using this history for prediction, include only earlier payments and confirmations received by scoring time.
+
+#### Comparing the two device counts
+
+- [ ] Compare positive rates for devices linked to zero, one, or multiple confirmed transfers. Does the manual acceptance count improve predictions over `HasPriorConfirmedIncomingETransferOnDevice`? The flag is `1` whenever the count is positive.
+- [ ] Compare the acceptance count, the subsequent payment count, and both together. Do they improve predictions beyond the customer’s confirmation history, particularly for auto-deposits?
+- [ ] Compare all available device history with shorter lookbacks while keeping the 48-hour interval between receipt and payment fixed.
+
+## Cross-source features
+
+### Customer onboarding and transaction behavior
+
+Join **Customer Dim** to **Transaction Fact** on `CustomerID`. At each scoring time, use all transactions observed so far across the customer’s accounts, including the current transaction. Leave each feature null until its event occurs. Once it occurs, keep the same value for later transactions. An event on the onboarding date counts as day 0.
+
+| Feature name | Source | Definition | Business rationale |
+|---|---|---|---|
+| `DaysFromOnboardingToFirstIncomingETransfer` | **Customer Dim** — `OnboardingDate`. **Transaction Fact** — `TransactionTimestamp`, `TransactionType`, `ActionType` | Count calendar days from onboarding to the first completed incoming e-Transfer (`RTP`, `credit`). | Customers who open an account to receive fraud or scam proceeds may start receiving e-Transfers soon after joining Pomo. |
+| `DaysFromOnboardingToFirstRapidOutflow` | **Customer Dim** — `OnboardingDate`. **Transaction Fact** — `TransactionTimestamp`, `TransactionType`, `ActionType` | Count calendar days from onboarding to the date of the first outgoing payment that qualifies as a rapid outflow. Use the pairing rule from `RapidOutflowCount7D` (within **60 minutes** of the latest completed incoming e-Transfer) across the full history since onboarding. | Two customers may both receive money soon after joining Pomo. How soon they start sending it out rapidly may help identify customers using Pomo to move fraud or scam proceeds. |
+
+### Shared contact information and prior fraud or scam confirmations
+
+Use the contact details registered for each customer at scoring time. Exclude the current customer. Count each other `CustomerID` once per feature if Pomo had received at least one fraud or scam confirmation for that customer by scoring time (`ConfirmationReceivedAt`). Include both completed and failed incoming e-Transfers across all available history.
+
+| Feature name | Source | Definition | Business rationale |
+|---|---|---|---|
+| `OtherCustomersWithConfirmedFraudOrScamUsingSamePhoneCount` | **Customer Dim** — `CustomerID`, `CustomerPhone`. **Fraud Confirmations** — `CustomerID`, `ConfirmationReceivedAt` | Count distinct qualifying customers who share the current customer’s phone number. | A person managing multiple customer profiles may reuse a phone number across profiles linked to fraud or scam proceeds. |
+| `OtherCustomersWithConfirmedFraudOrScamUsingSameEmailCount` | **Customer Dim** — `CustomerID`, `CustomerEmail`. **Fraud Confirmations** — `CustomerID`, `ConfirmationReceivedAt` | Count distinct qualifying customers who share the current customer’s email address. | A shared email address may link profiles that use different phone numbers, even when the current customer has no prior confirmations. |
+
+Ignore missing contact details when matching. For each feature, use null if the current customer’s corresponding contact detail is missing and `0` if it is available but no other customer qualifies.
+
+### Rapid outflows by device
+
+Use the pairing rule from `RapidOutflowCount7D` across each customer’s accounts. The first outgoing payment after the latest completed incoming e-Transfer qualifies if it occurs within **60 minutes**. Link each qualifying payment to its device using the outgoing payment’s `SessionID`. The incoming e-Transfer can be an auto-deposit or accepted on a different device. Neither count requires a fraud or scam confirmation.
+
+Use payments made on the current device **less than 168 hours before scoring**. Both device counts exclude the current transaction, while `RapidOutflowCount7D` includes it if it qualifies. Use null when the current device is unknown and `0` when the device is known but has no qualifying history for that count.
+
+| Feature name | Source | Definition | Business rationale |
+|---|---|---|---|
+| `RapidOutflowCountOnDevice7D` | **Transaction Fact** — `CustomerID`, `TransactionTimestamp`, `TransactionType`, `ActionType`, `SessionID`. **Device Fact** — `SessionID`, `DeviceID` | Count the current customer’s prior rapid outflows on this device in the past seven days. | A customer with several devices may consistently use one of them to send money out soon after receiving it. |
+| `OtherCustomersWithRapidOutflowsOnDeviceCount7D` | **Transaction Fact** and **Device Fact** — same fields as above | Count distinct other customers who used this device for at least one rapid outflow in the past seven days. Exclude the current customer. | Rapid outflows across several customer profiles on one device may reveal coordinated activity before Pomo receives a confirmation. |
+
+### Recent payments to recipients linked to prior confirmed activity
+
+| Feature name | Source | Definition | Business rationale |
+|---|---|---|---|
+| `OutgoingETransfersToPreviouslyLinkedRecipientsCount48H` | **Transaction Fact** — `CustomerID`, `TransactionID`, `TransactionTimestamp`. **Transaction Fact** and **Fraud Confirmations** — `HasPreviouslyPaidRecipientWithin48HOfConfirmedIncomingETransfer` | At each transaction, count outgoing e-Transfers across the customer’s accounts in the **past 48 hours** for which the recipient flag was `1` at payment time. Include the current payment if it qualifies. Count each payment once, including repeat payments to the same recipient. Use `0` if none qualify. | A customer may return to a recipient they previously paid soon after receiving confirmed fraud or scam proceeds. The count keeps that pattern visible when scoring later transactions, including incoming e-Transfers, EFTs and bill payments. |
+
+Use only confirmations Pomo had received by the time of each outgoing payment. A later confirmation cannot change an earlier payment’s flag.
+
+### EDA considerations
+
+#### Customer onboarding and transaction behavior
+
+- [ ] Among customers with similar `CustomerTenureDays` in the same month, compare positive rates by time to first incoming e-Transfer and time to first rapid outflow. Examine customers who have yet to reach each event separately.
+- [ ] Does `DaysFromOnboardingToFirstRapidOutflow` add information beyond `DaysFromOnboardingToFirstIncomingETransfer` and `RapidOutflowCount7D`? Repeat the comparison after excluding rapid outflows that also qualify as test pairs under `TestTransactionSequenceCount24H`.
+
+#### Shared contact information and prior fraud or scam confirmations
+
+**Evaluate both counts on real data only.** All 3,000 simulated customers have unique phone numbers and email addresses, so both counts are always zero.
+
+- [ ] Check whether Pomo allows customers to share phone numbers or email addresses and whether historical contact details are available as of each transaction.
+- [ ] For each contact type, compare positive rates among customers who share contact details with the same number of people. Do rates vary with how many of those people have prior confirmations? Consider legitimate sharing within households.
+
+#### Rapid outflows by device
+
+- [ ] For customers using multiple devices, does `RapidOutflowCountOnDevice7D` improve predictions beyond the customer’s total prior rapid outflows? Exclude the current payment from both counts for this comparison. Validate on real data because the simulation assigns devices randomly within each customer’s device pool.
+- [ ] Evaluate `OtherCustomersWithRapidOutflowsOnDeviceCount7D` on real data. No simulated device is shared across customers. Among devices shared by the same number of customers, compare positive rates by how many other customers made rapid outflows, especially before any of them had a known confirmation.
+
+#### `OutgoingETransfersToPreviouslyLinkedRecipientsCount48H`
+
+- [ ] On later transactions where the current recipient flag is `0` or null, does the count improve predictions beyond the customer’s confirmation history and outgoing payment volume?
+- [ ] Compare positive rates for zero, one and multiple qualifying payments. Does the count add information beyond a simple indicator of at least one qualifying payment?
