@@ -17,6 +17,7 @@ tests/test_sources.py
 
 # Internal documentation
 doc.md
+data_generation.md
 
 # Jupyter
 .ipynb_checkpoints/
