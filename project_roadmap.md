@@ -21,11 +21,10 @@ This project uses synthetic banking data to explore whether Pomo can identify in
 
 ## Current focus
 
-**Next up — data preparation and target creation.** The rules are documented. The next deliverable is a shared modeling dataset with verified eligibility flags and target labels.
+**Next up — eligibility flags and target labels.** The [data exploration notebook](notebooks/01_explore_data.ipynb#data-quality-checks) checks all four source tables. The customer and device joins preserved all 35,000 transactions.
 
-1. Start with the [data exploration notebook](notebooks/01_explore_data.ipynb). Check the four source tables for missing values, duplicate records and inconsistent links.
-2. Implement the [dataset creation steps](methodology.md#training-dataset-creation) for eligibility and labels. Keep reusable Python functions in `src/` and use a notebook to inspect the results.
-3. Verify that the dataset retains one row per transaction in Transaction Fact. Check all four eligibility combinations against the [worked examples](methodology.md#how-to-read-a-historical-row).
+1. Implement the [dataset creation steps](methodology.md#training-dataset-creation) for eligibility and labels. Keep reusable Python functions in `src/` and use a notebook to inspect the results.
+2. Verify that the dataset retains one row per transaction in Transaction Fact. Check all four eligibility combinations against the [worked examples](methodology.md#how-to-read-a-historical-row).
 
 ## Documentation index
 
@@ -33,4 +32,4 @@ This project uses synthetic banking data to explore whether Pomo can identify in
 |---|---|
 | [Methodology](methodology.md) | Prediction objectives, scoring rules, target assignment and the reasoning behind modeling decisions |
 | [Feature dictionary](feature_dictionary.md) | Candidate features, source fields, business rationale and EDA questions |
-| [Data exploration notebook](notebooks/01_explore_data.ipynb) | How to load and preview the four source tables using local data files |
+| [Data exploration notebook](notebooks/01_explore_data.ipynb) | Source previews, data quality checks, confirmation delays and scoring opportunities after failed attempts |

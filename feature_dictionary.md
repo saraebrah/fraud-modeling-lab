@@ -447,7 +447,7 @@ Count a pair when its second transaction occurs, including the current transacti
 
 ## Historical fraud and scam confirmations
 
-For each transaction Pomo scores, use only confirmations received for that customer by scoring time (`TransactionTimestamp` in **Transaction Fact**). Keep one row per scored transaction.
+Keep one row per transaction in **Transaction Fact**, even when one or both models skip it. Calculate features using only confirmations Pomo had received by that transaction’s scoring time.
 
 | Feature name | Source | Definition | Business rationale |
 |---|---|---|---|
@@ -491,7 +491,9 @@ The table combines fraud and scam confirmations. To test whether the distinction
 **Which timestamp determines whether a confirmation counts?**
 
 - Use `ConfirmationReceivedAt` for the rolling 30-day count. A confirmation becomes available when Pomo receives it and drops out of the count 30 days later.
-- Use `TransactionTimestamp` in **Fraud Confirmations** for the 48-hour target window. If Pomo already knows that a completed or failed incoming e-Transfer in that window was linked to fraud or a scam, [exclude the transaction from training and skip scoring](methodology.md#step-1--check-for-already-known-fraud). Only incoming e-Transfers older than 48 hours can contribute to the count on a scored row.
+- Use `TransactionTimestamp` in **Fraud Confirmations** to determine whether a completed or failed incoming e-Transfer falls within the 48-hour target window. For confirmations received by scoring time, [check eligibility separately for each model](methodology.md#step-1--set-the-eligibility-flags-at-scoring-time). A known scam excludes the row from training and scoring for the scam model only. A known fraud does the same for the fraud model. If both are known, skip both models.
+
+For example, if Pomo has confirmed only a scam for an incoming e-Transfer in the past 48 hours, the fraud model still runs. That scam confirmation counts toward `ConfirmedFraudOrScamCount30D` because Pomo received it within the past 30 days.
 
 For `MinutesBetweenLastTwoConfirmedFraudOrScamIncomingETransfers`, suppose the two latest qualifying incoming e-Transfers occurred at 9 a.m. and 11 a.m. on the same day. One completed and one failed. Once Pomo has both confirmations, the gap is `120` minutes, even if the reports arrived days apart.
 
