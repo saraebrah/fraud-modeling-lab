@@ -10,7 +10,7 @@ This project uses synthetic banking data to explore whether Pomo can identify in
 - [x] Generate the synthetic datasets.
 - [x] Identify candidate features and questions for exploratory data analysis (EDA).
 - [x] Finalize the target definitions and eligibility rules.
-- [ ] Prepare the data and create the target columns.
+- [x] Prepare the data and create the target columns.
 - [ ] Define chronological training, validation and test periods.
 - [ ] Conduct EDA on the training data.
 - [ ] Implement candidate features.
@@ -21,10 +21,10 @@ This project uses synthetic banking data to explore whether Pomo can identify in
 
 ## Current focus
 
-**Next up — eligibility flags and target labels.** The [data exploration notebook](notebooks/01_explore_data.ipynb#data-quality-checks) checks all four source tables. The customer and device joins preserved all 35,000 transactions.
+**Next up — chronological splits.** The [data preparation notebook](notebooks/02_prepare_data.ipynb) creates both eligibility flags and both targets, verifies all four eligibility combinations and retains all 35,000 transactions.
 
-1. Implement the [dataset creation steps](methodology.md#training-dataset-creation) for eligibility and labels. Keep reusable Python functions in `src/` and use a notebook to inspect the results.
-2. Verify that the dataset retains one row per transaction in Transaction Fact. Check all four eligibility combinations against the [worked examples](methodology.md#how-to-read-a-historical-row).
+1. Choose the same training, validation and test periods for both models using `TransactionTimestamp`.
+2. Check which outcomes Pomo would have known at each training cutoff and how to handle overlapping 48-hour windows across splits.
 
 ## Documentation index
 
@@ -33,3 +33,4 @@ This project uses synthetic banking data to explore whether Pomo can identify in
 | [Methodology](methodology.md) | Prediction objectives, scoring rules, target assignment and the reasoning behind modeling decisions |
 | [Feature dictionary](feature_dictionary.md) | Candidate features, source fields, business rationale and EDA questions |
 | [Data exploration notebook](notebooks/01_explore_data.ipynb) | Source previews, data quality checks, confirmation delays and scoring opportunities after failed attempts |
+| [Data preparation notebook](notebooks/02_prepare_data.ipynb) | Worked example, eligibility flags, historical targets, validation and target distributions |
