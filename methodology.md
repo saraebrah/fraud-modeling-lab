@@ -11,6 +11,8 @@ Pomo has seen customers receive proceeds of fraud or scams through incoming e-Tr
 
 We use 48 hours because customers who receive fraudulent funds often move them within minutes or hours, sometimes up to two days later.
 
+The simulation assumes this timing, so it cannot independently validate the 48-hour window. With real data, we would compare several windows and choose the shortest one that lets Pomo detect enough distinct cases in time to intervene while keeping false alerts within acceptable limits.
+
 **We chose multilabel classification with two independent binary classifiers.** A single yes/no label would lose the distinction between fraud and scams. A three-way choice of neither, scam or fraud would miss cases where different incoming e-Transfers in the same window involve both. Two classifiers let us estimate each probability separately and skip a model when Pomo already knows its outcome.
 
 ## Three scoring approaches we considered
@@ -83,7 +85,7 @@ Start with one shared row per completed transaction in **Transaction Fact**. Kee
 
 ### Step 1 — Set the eligibility flags at scoring time
 
-For the same `CustomerID`, find completed and failed incoming e-Transfers from other financial institutions that occurred in the 48 hours up to and including the transaction being assessed. For eligibility, use only reports with `ConfirmationReceivedAt` at or before scoring time.
+For the same `CustomerID`, find completed and failed incoming e-Transfers from other financial institutions that occurred in the past 48 hours. **Include both endpoints** so a transfer exactly 48 hours old and one occurring at scoring time both count. For eligibility, use only reports with `ConfirmationReceivedAt` at or before scoring time.
 
 - Set `EligibleForScamModel` to `0` if Pomo already has a `SCAM` confirmation for any of those transfers. Otherwise, set it to `1`.
 - Set `EligibleForFraudModel` to `0` if Pomo already has a `CONFIRMED_FRAUD` confirmation for any of those transfers. Otherwise, set it to `1`.
