@@ -11,7 +11,7 @@ This project uses synthetic banking data to explore whether Pomo can identify in
 - [x] Identify candidate features and questions for exploratory data analysis (EDA).
 - [x] Finalize the target definitions and eligibility rules.
 - [x] Prepare the data and create the target columns.
-- [ ] Define chronological training, validation and test periods.
+- [x] Define chronological training, validation and test periods.
 - [ ] Conduct EDA on the training data.
 - [ ] Implement candidate features.
 - [ ] Evaluate and refine the engineered features.
@@ -21,10 +21,10 @@ This project uses synthetic banking data to explore whether Pomo can identify in
 
 ## Current focus
 
-**Next up — chronological splits.** The [data preparation notebook](notebooks/02_prepare_data.ipynb) creates both eligibility flags and both targets, verifies all four eligibility combinations and retains all 35,000 transactions.
+**Next up — training data EDA.** The [walk-forward validation notebook](notebooks/03_walk_forward_validation.ipynb) defines the shared periods for both models and explains the seven-day wait.
 
-1. Choose the same training, validation and test periods for both models using `TransactionTimestamp`.
-2. Check which outcomes Pomo would have known at each training cutoff and how to handle overlapping 48-hour windows across splits.
+1. Start with the first round’s training transactions and the labels available at that fit.
+2. Use the [feature dictionary](feature_dictionary.md) to guide exploration. Keep validation and test outcomes out of feature selection.
 
 ## Documentation index
 
@@ -34,3 +34,4 @@ This project uses synthetic banking data to explore whether Pomo can identify in
 | [Feature dictionary](feature_dictionary.md) | Candidate features, source fields, business rationale and EDA questions |
 | [Data exploration notebook](notebooks/01_explore_data.ipynb) | Source previews, data quality checks, confirmation delays and scoring opportunities after failed attempts |
 | [Data preparation notebook](notebooks/02_prepare_data.ipynb) | Worked example, eligibility flags, historical targets, validation and target distributions |
+| [Walk-forward validation notebook](notebooks/03_walk_forward_validation.ipynb) | Delayed confirmations, comparison of waiting periods and the training, validation and test dates |

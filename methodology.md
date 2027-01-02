@@ -74,7 +74,7 @@ In Scenario 2, Pomo already knows about the scam. **We can handle that risk thro
 - **Which accounts count?** Use all Pomo accounts belonging to the same `CustomerID`. An incoming e-Transfer directed to account A can affect the assessment of an outgoing payment from account B.
 - **What can the model know?** Use only information available when Pomo scores the transaction. For example, the model can use the amount a customer requests to send. It cannot use the outcome of that request before Pomo knows it.
 - **What do the scores mean?** Suppose the customer had three incoming e-Transfers, two completed and one failed. A scam score of 85% means the model estimates an 85% chance that at least one of the three will later be confirmed as a scam. A fraud score of 40% can also be valid because a different transfer could be linked to fraud. The scores need not sum to 100%. Neither score identifies a specific transfer or traces funds into an outgoing payment.
-- **Final historical labels.** We assume **Fraud Confirmations** contains all final fraud and scam confirmations for the historical data used in training, validation, and testing. We can assign labels directly from this table without an additional waiting period.
+- **Final historical labels.** We assume **Fraud Confirmations** contains all final reports for this simulation. These labels let us audit what Pomo knew at earlier dates and evaluate saved predictions once outcomes are available. Each training run uses only reports received before its own cutoff.
 - **When does customer history begin?** The simulation starts on July 30, 2026. We assume all accounts start with a zero balance and customers have no earlier transaction history. We keep transactions from the first day and use the history available so far, even when the 48-hour target window or a feature lookback extends before July 30.
 
 ## Which transactions enter the modeling dataset?
@@ -159,5 +159,9 @@ The 1-hour window tells us how much money just came in. The 30-day average tells
 
 1. Start with all completed transactions in **Transaction Fact** and set both eligibility flags.
 2. Calculate shared features using **Customer Dim**, **Transaction Fact**, **Device Fact** and **Fraud Confirmations**. Use only information available at each transaction’s scoring time.
-3. Assign `IsScam` and `IsFraud` using finalized **Fraud Confirmations** and the 48-hour target window.
-4. Use the same chronological splits for both models. Within each split, select rows where the corresponding eligibility flag is `1`. Start with the same candidate features for both models. Keep both targets and both eligibility flags out of the model inputs.
+3. Reconstruct `IsScam` and `IsFraud` for each training date using the same 48-hour target window. For eligible rows old enough to train on, a missing report at that date gives a provisional `0`. Update the label at a later fit if a report arrives.
+4. Use the same chronological splits for both models. Within each split, select rows where the corresponding eligibility flag is `1`. Start with the same candidate features for both models. Keep targets, eligibility flags and label arrival times out of the model inputs.
+
+## Walk-forward validation with delayed labels
+
+Use an expanding training period and leave out the seven full days immediately before each fit. This gives reports time to arrive while retaining recent training data and a longer test period. The [walk-forward validation notebook](notebooks/03_walk_forward_validation.ipynb) compares seven and fourteen days, quantifies the remaining label errors and lists the agreed dates.
